@@ -12,6 +12,7 @@ mod quality;
 mod renderer;
 mod rtss;
 mod airplay;
+mod amuse;
 mod chromecast;
 mod art;
 mod audio;

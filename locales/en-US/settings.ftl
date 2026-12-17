@@ -420,6 +420,9 @@ settings-app-icon-warp = Warp
 ## Connections
 
 settings-stream-deck = Stream Deck
+settings-amuse = Amuse widget
+# Amuse is a now playing widget for streams by 6K Labs; keep both names as they are.
+settings-amuse-desc = Show what's playing in the Amuse stream widget by 6K Labs. Choose Pear Desktop in Amuse.
 settings-stream-deck-desc = Let a Stream Deck plugin on this computer control playback.
 settings-lastfm-connected = Scrobbling what you play to { $name }'s profile.
 settings-lastfm-allow = Allow ytm-rs on the Last.fm page that opened in your browser.

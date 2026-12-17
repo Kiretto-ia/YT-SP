@@ -346,6 +346,8 @@ settings-app-icon-warp = Distorsión
 ## Connections
 
 settings-stream-deck = Stream Deck
+settings-amuse = Widget Amuse
+settings-amuse-desc = Muestra lo que suena en el widget Amuse de 6K Labs para tu stream. En Amuse, elige Pear Desktop.
 settings-stream-deck-desc = Deja que un plugin de Stream Deck en este equipo controle la reproducción.
 settings-lastfm-connected = Haciendo scrobble de lo que reproduces al perfil de { $name }.
 settings-lastfm-allow = Autoriza ytm-rs en la página de Last.fm que se abrió en el navegador.

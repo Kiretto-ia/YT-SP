@@ -205,6 +205,38 @@ impl App {
         }
     }
 
+    /// Keep what's playing where the Amuse widget reads it, and its server up only while
+    /// the setting is on. Runs every frame; the answer is only rebuilt when it changes.
+    pub(super) fn sync_amuse(&mut self, ctx: &egui::Context) {
+        if !self.amuse_enabled {
+            if self.amuse.is_running() {
+                self.amuse.stop();
+            }
+            return;
+        }
+        if !self.amuse.is_running() {
+            self.amuse.start();
+        }
+        let info = match self.playing_track() {
+            Some(t) => crate::amuse::Info::playing(
+                &t.id,
+                &t.title,
+                &t.artist_line(),
+                backend::art_url(t),
+                !self.playing(),
+                self.audio.status.position().as_secs(),
+                self.audio.status.duration().map(|d| d.as_secs()).unwrap_or(0),
+            ),
+            None => crate::amuse::Info::default(),
+        };
+        self.amuse.publish(info);
+        // The window may be hidden, and nothing else would move the position along. Only
+        // while a widget is reading it.
+        if self.playing() && self.amuse.being_read() {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
+    }
+
     /// Tell Last.fm and ListenBrainz what's playing, and scrobble it once it has played
     /// half its length or 4 minutes (songs under 30 s don't count). Runs every frame, like
     /// Discord's.

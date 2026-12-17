@@ -4672,9 +4672,14 @@ fn settings_app_icon(app: &mut App, ui: &mut Ui) {
 /// Settings › Connections, above Discord's sections (`presence::settings`).
 fn settings_connections(app: &mut App, ui: &mut Ui) {
     let mut remote_enabled = app.remote_enabled;
+    let mut amuse_enabled = app.amuse_enabled;
     settings_section(ui, tr!("settings-connections"), None, None, |ui| {
         setting_row(ui, tr!("settings-stream-deck"), Some(tr!("settings-stream-deck-desc")), |ui| {
             toggle(ui, &mut remote_enabled, tr!("settings-stream-deck"));
+        });
+        divider(ui);
+        setting_row(ui, tr!("settings-amuse"), Some(tr!("settings-amuse-desc")), |ui| {
+            toggle(ui, &mut amuse_enabled, tr!("settings-amuse"));
         });
         divider(ui);
         let busy = app.lastfm_busy.load(Ordering::Relaxed);
@@ -4740,6 +4745,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
         }
     });
     app.remote_enabled = remote_enabled;
+    app.amuse_enabled = amuse_enabled;
 }
 
 /// Settings › Updates.
