@@ -4,6 +4,14 @@ nav-explore = Explore
 nav-library = Library
 nav-library-section = Library › { $tab }
 nav-playlists = Playlists
+nav-from-youtube = From YouTube
+nav-from-spotify = Copied from Spotify
+# Home's filter chip: only what was copied from Spotify.
+home-chip-spotify = From Spotify
+home-spotify-shelf = Copied from Spotify
+# Seals on a cover: a video from YouTube, a playlist copied from Spotify. Keep them short.
+card-seal-video = Video
+card-seal-spotify = Spotify
 nav-community-playlists = Community playlists
 nav-liked-songs = Liked songs
 nav-albums = Albums

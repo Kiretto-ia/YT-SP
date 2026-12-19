@@ -827,6 +827,8 @@ pub struct App {
     hide_search_videos: bool,
     /// Show music videos and video shelves in the Home feed.
     home_videos: bool,
+    /// Home's From Spotify chip is on: Home shows the playlists copied from Spotify.
+    home_spotify: bool,
     /// Render Home music video cards in 16:9 widescreen instead of 1:1 square.
     home_video_widescreen: bool,
     /// Leave explicit songs out of lists and the queue.
@@ -1530,6 +1532,7 @@ impl App {
             clip_art: None,
             hide_search_videos: get("hide_search_videos").is_some_and(|v| v == "1"),
             home_videos,
+            home_spotify: false,
             home_video_widescreen: get("home_video_widescreen").is_some_and(|v| v == "1"),
             hide_explicit,
             show_podcasts,
@@ -2854,6 +2857,8 @@ impl eframe::App for App {
         }
         // Song menus everywhere (now playing's too) offer Hide or Unhide by it.
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique("hidden-tracks"), Arc::clone(&self.hidden_tracks)));
+        // Playlists copied from Spotify: their seal on Home, their group in the sidebar.
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("from-spotify"), self.transfer.spotify_playlists()));
         // The snapshots are consumed by page widgets. Keep their allocations while the
         // page is covered, then publish the latest state as soon as it is drawn again.
         if !self.fullscreen && np < 1.0 {

@@ -342,15 +342,18 @@ impl Transfer {
         if let Err(e) = write() {
             log::warn!("couldn't save the synced playlist: {e:#}");
         }
-        let mut links = self.links.lock().unwrap();
-        match links.iter_mut().find(|l| l.key == link.key) {
-            Some(l) => *l = link,
-            None => {
-                links.push(link);
-                links.sort_by_key(|l| l.name.to_lowercase());
+        {
+            let mut links = self.links.lock().unwrap();
+            match links.iter_mut().find(|l| l.key == link.key) {
+                Some(l) => *l = link,
+                None => {
+                    links.push(link);
+                    links.sort_by_key(|l| l.name.to_lowercase());
+                }
             }
+            *self.rows.lock().unwrap() = links.iter().map(Link::row).collect();
         }
-        *self.rows.lock().unwrap() = links.iter().map(Link::row).collect();
+        self.refresh_origins();
     }
 
     pub fn link(&self, key: &str) -> Option<Link> {
@@ -364,6 +367,9 @@ impl Transfer {
 
     /// Stop syncing: the YouTube Music playlist stays as it is.
     pub fn unlink(&self, key: &str) {
+        // The playlist still came from Spotify, and stays marked so.
+        let parts: Vec<String> = self.rows.lock().unwrap().iter().filter(|r| r.key == key).flat_map(|r| r.parts.clone()).collect();
+        self.remember_from_spotify(&parts);
         let _ = std::fs::remove_file(self.links_dir().join(format!("{key}.json")));
         self.links.lock().unwrap().retain(|l| l.key != key);
         self.rows.lock().unwrap().retain(|r| r.key != key);

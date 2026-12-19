@@ -1,4 +1,4 @@
-name: Windows build (Amuse widget)
+name: Windows build (Amuse widget, platform seals)
 
 # Builds ytm-rs for Windows x64 with the Amuse widget setting, and keeps the exe as a
 # download on the run's page (Actions › this run › Artifacts). No portable.txt: it uses
@@ -21,8 +21,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Test the Amuse server
-        run: cargo test --release --locked amuse
+      - name: Test the Amuse server and the platform seals
+        run: cargo test --release --locked -- amuse seal_tests from_spotify
 
       - name: Build
         run: cargo build --release --locked

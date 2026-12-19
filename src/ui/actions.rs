@@ -529,6 +529,7 @@ impl App {
                 }
             }
             Action::HomeChip(params) => {
+                self.home_spotify = false;
                 self.home_loading = true;
                 if let Some(h) = &mut self.home {
                     h.shelves.clear();

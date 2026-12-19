@@ -36,6 +36,10 @@ const PLAYLIST_MAX: usize = 5000;
 const SAVE_EVERY: Duration = Duration::from_secs(5);
 /// The credential the Spotify sign-in (`sp_dc` cookie) is saved under.
 const VAULT: &str = "spotify sp_dc";
+/// The YouTube Music playlists made from Spotify ones, one ID a line, so they can be told
+/// apart from the rest (Home's seals, the sidebar's Copied from Spotify). No extension:
+/// the folder's `.json` files are progress files.
+const FROM_SPOTIFY: &str = "from-spotify";
 
 /// How a song came out of the search.
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -220,6 +224,8 @@ pub struct Transfer {
     /// Playlists kept in sync with Spotify, and each as its row shows it.
     links: Mutex<Vec<sync::Link>>,
     rows: Mutex<Vec<sync::Row>>,
+    /// [`Transfer::spotify_playlists`], kept up to date as transfers finish and links change.
+    origins: Mutex<Arc<HashSet<String>>>,
     /// When they're checked without being asked ([`sync::Auto`]), and whether that's started.
     auto: std::sync::atomic::AtomicU8,
     scheduled: AtomicBool,
@@ -271,6 +277,7 @@ impl Transfer {
             resumable: Mutex::new(None),
             links: Mutex::new(Vec::new()),
             rows: Mutex::new(Vec::new()),
+            origins: Mutex::default(),
             auto: Default::default(),
             scheduled: AtomicBool::new(false),
             notices: Mutex::new(Vec::new()),
@@ -286,7 +293,43 @@ impl Transfer {
         *this.resumable.lock().unwrap() = this.find_resumable();
         let links = this.load_links();
         *this.links.lock().unwrap() = links;
+        this.refresh_origins();
         this
+    }
+
+    /// The YouTube Music playlists that came from Spotify: each one a finished transfer
+    /// made (since this was kept), and every part a synced playlist goes to.
+    pub fn spotify_playlists(&self) -> Arc<HashSet<String>> {
+        Arc::clone(&self.origins.lock().unwrap())
+    }
+
+    fn refresh_origins(&self) {
+        let kept = std::fs::read_to_string(self.dir().join(FROM_SPOTIFY)).unwrap_or_default();
+        let mut ids: HashSet<String> = kept.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect();
+        ids.extend(self.rows.lock().unwrap().iter().flat_map(|r| r.parts.iter().cloned()));
+        *self.origins.lock().unwrap() = Arc::new(ids);
+        (self.wake)();
+    }
+
+    /// Note playlists as made from Spotify, so they stay marked after a sync is stopped.
+    fn remember_from_spotify(&self, ids: &[String]) {
+        let known = self.spotify_playlists();
+        let new: Vec<&String> = ids.iter().filter(|id| !id.is_empty() && !known.contains(*id)).collect();
+        if !new.is_empty() {
+            let write = || -> std::io::Result<()> {
+                use std::io::Write;
+                std::fs::create_dir_all(self.dir())?;
+                let mut f = std::fs::OpenOptions::new().create(true).append(true).open(self.dir().join(FROM_SPOTIFY))?;
+                for id in new {
+                    writeln!(f, "{id}")?;
+                }
+                Ok(())
+            };
+            if let Err(e) = write() {
+                log::warn!("couldn't note the playlists made from Spotify: {e}");
+            }
+        }
+        self.refresh_origins();
     }
 
     fn dir(&self) -> PathBuf {
@@ -826,6 +869,7 @@ impl Transfer {
             Dest::Playlist(title) => (self.create_playlists(api, title, &ids).await?, 0),
             Dest::Liked => (Vec::new(), self.like_all(api, &ids).await?),
         };
+        self.remember_from_spotify(&playlists);
 
         let elapsed = self.with_job(|j| j.started.elapsed());
         self.with_job(|j| {
@@ -1314,6 +1358,25 @@ fn score(hit: &YtTrack, t: &Track) -> i32 {
 mod tests {
     use super::*;
     use crate::model::Link;
+
+    #[test]
+    fn playlists_made_from_spotify_are_remembered() {
+        let dir = std::env::temp_dir().join(format!("ytm-rs-from-spotify-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let t = Transfer::new(&dir, Arc::new(|| {}));
+        assert!(t.spotify_playlists().is_empty());
+        t.remember_from_spotify(&["PLone".to_owned(), "PLtwo".to_owned(), String::new()]);
+        t.remember_from_spotify(&["PLone".to_owned()]);
+        let ids = t.spotify_playlists();
+        assert_eq!(ids.len(), 2);
+        assert!(ids.contains("PLone") && ids.contains("PLtwo"));
+        // Kept across launches, once each, and never taken for a transfer to resume.
+        let again = Transfer::new(&dir, Arc::new(|| {}));
+        assert_eq!(*again.spotify_playlists(), *ids);
+        assert_eq!(std::fs::read_to_string(dir.join("transfers").join(FROM_SPOTIFY)).unwrap().lines().count(), 2);
+        assert!(again.find_resumable().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn hit(title: &str, artists: &str) -> YtTrack {
         YtTrack {

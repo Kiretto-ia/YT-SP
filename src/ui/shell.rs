@@ -827,15 +827,27 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         if list_h < 20.0 * (1.0 - t) + ui.spacing().item_spacing.y {
             return;
         }
+        // Playlists copied from Spotify go in a group of their own, after YouTube's.
+        let from_spotify: std::collections::HashSet<String> = app.transfer.spotify_playlists().iter().filter(|id| !app.hidden.contains(*id)).cloned().collect();
+        let is_spotify = |c: &crate::model::Card| matches!(&c.target, Target::Playlist(id) if from_spotify.contains(id));
+        let split = app.library.as_ref().map(|l| &l.playlists).or(app.sidebar_cache.as_ref()).is_some_and(|pls| pls.iter().any(is_spotify));
         // The heading folds away with the labels.
         let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0 * (1.0 - t)), Sense::hover());
         if a > 0.0 {
             let label = match item.playlists_label.as_str() {
+                "" | "PLAYLISTS" if split => crate::tr!("nav-from-youtube").to_uppercase(),
+                "Playlists" if split => crate::tr!("nav-from-youtube").to_owned(),
                 "" | "PLAYLISTS" => crate::tr!("nav-playlists").to_uppercase(),
                 "Playlists" => crate::tr!("nav-playlists").to_owned(),
                 custom => custom.to_owned(),
             };
-            ui.painter().text(head.left_top(), Align2::LEFT_TOP, label, theme::semibold(11.5), theme::with_alpha(theme::text_faint(), a));
+            let at = if split {
+                widgets::platform_logo(ui, head.left_top() + vec2(6.0, 7.0), 12.0, widgets::Platform::YouTube, false, a);
+                head.left_top() + vec2(17.0, 0.0)
+            } else {
+                head.left_top()
+            };
+            ui.painter().text(at, Align2::LEFT_TOP, label, theme::semibold(11.5), theme::with_alpha(theme::text_faint(), a));
             if item.playlists_plus && !collapsed {
                 let plus = Rect::from_center_size(pos2(head.right() - 10.0, head.top() + 7.0), Vec2::splat(22.0));
                 let resp = named(ui.interact(plus, ui.scope_id().with("new-playlist"), Sense::click()), crate::tr!("ui-new-playlist")).on_hover_text(crate::tr!("ui-new-playlist")).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -873,7 +885,25 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
             row_drag::scroll_targets(ui, &app.row_drag);
             let mut dropped = None;
             let shown = (0..playlists.len()).filter(|&i| !matches!(&playlists[i].target, Target::Playlist(id) if app.hidden.contains(id)));
-            for i in super::collections::pinned_first(&app.pinned, playlists, shown) {
+            let (youtube, spotify): (Vec<usize>, Vec<usize>) = super::collections::pinned_first(&app.pinned, playlists, shown).into_iter().partition(|&i| !is_spotify(&playlists[i]));
+            // `None`: the Copied from Spotify heading, between the two groups.
+            let rows = youtube.into_iter().map(Some).chain((!spotify.is_empty()).then_some(None)).chain(spotify.into_iter().map(Some));
+            for entry in rows {
+                let Some(i) = entry else {
+                    let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0 + 22.0 * (1.0 - t)), Sense::hover());
+                    if a > 0.0 {
+                        let y = head.bottom() - 15.0;
+                        widgets::platform_logo(ui, pos2(head.left() + 6.0, y + 7.0), 12.0, widgets::Platform::Spotify, false, a);
+                        let label = crate::tr!("nav-from-spotify");
+                        let label = if item.playlists_label == "Playlists" { label.to_owned() } else { label.to_uppercase() };
+                        ui.painter().text(pos2(head.left() + 17.0, y), Align2::LEFT_TOP, label, theme::semibold(11.5), theme::with_alpha(theme::text_faint(), a));
+                    } else {
+                        // On the rail: a short rule; the seals on the covers say the rest.
+                        let rule = Rect::from_center_size(pos2(head.left() + icon_x, head.center().y), vec2(20.0, 1.0));
+                        ui.painter().rect_filled(rule, 0.0, theme::glass(0.16));
+                    }
+                    continue;
+                };
                 let c = &playlists[i];
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
                 if !ui.is_rect_visible(rect) {
@@ -925,6 +955,13 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
                     let at = img.right_bottom() - vec2(1.0, 1.0);
                     ui.painter().circle_filled(at, 8.0, theme::shade(0.8));
                     widgets::icon_turned(ui, at, icon::PIN, 10.0, Color32::WHITE, PIN_TILT);
+                }
+                // Copied from Spotify: its logo on the other corner if the pin has this one.
+                if is_spotify(c) {
+                    let at = if pinned { img.left_bottom() + vec2(1.0, -1.0) } else { img.right_bottom() - vec2(1.0, 1.0) };
+                    let seal = Rect::from_center_size(at, Vec2::splat(18.0));
+                    ui.painter().rect_filled(seal, theme::corner(6.0).min(9.0), theme::shade(0.85));
+                    widgets::platform_logo(ui, at, 13.0, widgets::Platform::Spotify, false, 1.0);
                 }
                 if play_on > 0.0 {
                     widgets::play_triangle(ui, img.center(), 7.0, theme::with_alpha(Color32::WHITE, play_on));

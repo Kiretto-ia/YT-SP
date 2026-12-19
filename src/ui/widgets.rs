@@ -1131,6 +1131,11 @@ pub fn card_sized(ui: &mut Ui, c: &Card, size: Vec2, wide: bool, liked: bool, pi
     if cl.image_outline > 0.0 {
         ui.painter().rect_stroke(img, radius, egui::Stroke::new(1.0, theme::glass(cl.image_outline)), egui::StrokeKind::Inside);
     }
+    if !c.round
+        && let Some(p) = seal_of(ui, &c.target)
+    {
+        platform_seal(ui, img, p);
+    }
     // Play button rises into the corner on hover; on the playing item it stays up
     // and shows pause.
     let active = active_state(ui, &c.target);
@@ -1199,6 +1204,121 @@ pub fn card_sized(ui: &mut Ui, c: &Card, size: Vec2, wide: bool, liked: bool, pi
     } else if resp.clicked() && !more.clicked() {
         acts.push(Action::Open(c.target.clone()));
     }
+}
+
+/// Where an item comes from, as Home's seals and the sidebar mark it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Platform {
+    /// A video from YouTube (not a song).
+    YouTube,
+    /// A playlist copied from Spotify with Transfer.
+    Spotify,
+}
+
+pub const YOUTUBE_RED: Color32 = Color32::from_rgb(255, 0, 51);
+pub const SPOTIFY_GREEN: Color32 = Color32::from_rgb(30, 215, 96);
+const LOGO_INK: Color32 = Color32::from_rgb(11, 11, 11);
+/// The seals' dark glass, over a cover whatever the theme.
+const SEAL_GLASS: Color32 = Color32::from_rgba_premultiplied(13, 13, 14, 204);
+
+/// Whether the playlist `target` was copied from Spotify (`Transfer::spotify_playlists`).
+pub fn from_spotify(ui: &Ui, target: &Target) -> bool {
+    let Target::Playlist(id) = target else { return false };
+    ui.ctx().data(|d| d.get_temp::<std::sync::Arc<std::collections::HashSet<String>>>(egui::Id::unique("from-spotify"))).is_some_and(|s| s.contains(id))
+}
+
+/// A platform's logo `side` pt across, centred on `c`, in its own colours: YouTube's play
+/// button in red, Spotify's three arcs on green. `inverted` draws Spotify's dark disc with
+/// green arcs, for a green background. `alpha` fades it with what it's beside.
+pub fn platform_logo(ui: &Ui, c: Pos2, side: f32, p: Platform, inverted: bool, alpha: f32) {
+    let painter = ui.painter();
+    match p {
+        Platform::YouTube => {
+            let body = Rect::from_center_size(c, vec2(side, side * 0.7));
+            painter.rect_filled(body, side * 0.22, theme::with_alpha(YOUTUBE_RED, alpha));
+            let s = side / 16.0;
+            let tri = vec![c + vec2(-2.1, -2.8) * s, c + vec2(-2.1, 2.8) * s, c + vec2(3.0, 0.0) * s];
+            painter.add(egui::Shape::convex_polygon(tri, theme::with_alpha(Color32::WHITE, alpha), egui::Stroke::NONE));
+        }
+        Platform::Spotify => {
+            let (disc, ink) = if inverted { (LOGO_INK, SPOTIFY_GREEN) } else { (SPOTIFY_GREEN, LOGO_INK) };
+            let (disc, ink) = (theme::with_alpha(disc, alpha), theme::with_alpha(ink, alpha));
+            painter.circle_filled(c, side / 2.0, disc);
+            let s = side / 16.0;
+            let at = |x: f32, y: f32| c + vec2(x - 8.0, y - 8.0) * s;
+            // Each arc a quadratic curve: start, control, end, in a 16-unit box.
+            for (a, m, b, w) in [((4.4, 6.2), (8.2, 5.1), (11.7, 6.9), 1.5), ((4.9, 8.6), (8.0, 7.8), (10.8, 9.2), 1.35), ((5.4, 10.9), (7.7, 10.2), (9.9, 11.4), 1.2)] {
+                let (a, m, b) = (at(a.0, a.1), at(m.0, m.1), at(b.0, b.1));
+                let pts: Vec<Pos2> = (0..=10)
+                    .map(|k| {
+                        let t = k as f32 / 10.0;
+                        let u = 1.0 - t;
+                        pos2(u * u * a.x + 2.0 * u * t * m.x + t * t * b.x, u * u * a.y + 2.0 * u * t * m.y + t * t * b.y)
+                    })
+                    .collect();
+                painter.add(egui::Shape::line(pts, egui::Stroke::new(w * s, ink)));
+            }
+        }
+    }
+}
+
+/// The platform an item's cover is sealed with on Home: a video from YouTube, or a
+/// playlist copied from Spotify. Songs get none.
+fn seal_of(ui: &Ui, target: &Target) -> Option<Platform> {
+    match target {
+        Target::Song(t) if t.video && ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::unique("seal-videos"))).unwrap_or(false) => Some(Platform::YouTube),
+        t if from_spotify(ui, t) => Some(Platform::Spotify),
+        _ => None,
+    }
+}
+
+/// A seal of dark glass on a cover's lower left corner: the platform's logo in its colour
+/// and, where the cover has room, its name in white. Never animated: it's seen all day.
+pub fn platform_seal(ui: &Ui, img: Rect, p: Platform) {
+    let label = match p {
+        Platform::YouTube => crate::tr!("card-seal-video"),
+        Platform::Spotify => crate::tr!("card-seal-spotify"),
+    };
+    let h = 26.0;
+    let logo = 15.0;
+    let text = (img.width() >= 120.0).then(|| ui.painter().layout_no_wrap(label.to_owned(), theme::bold(12.5), Color32::WHITE));
+    let w = text.as_ref().map_or(h, |t| 6.0 + logo + 6.0 + t.size().x + 9.0);
+    let seal = Rect::from_min_size(img.left_bottom() + vec2(8.0, -8.0 - h), vec2(w, h));
+    ui.painter().rect_filled(seal, theme::corner(7.0).min(h / 2.0), SEAL_GLASS);
+    let logo_x = if text.is_some() { seal.left() + 6.0 + logo / 2.0 } else { seal.center().x };
+    platform_logo(ui, pos2(logo_x, seal.center().y), logo, p, false, 1.0);
+    if let Some(t) = text {
+        let y = seal.center().y - t.size().y / 2.0;
+        ui.painter().galley(pos2(seal.left() + 6.0 + logo + 6.0, y), t, Color32::WHITE);
+    }
+}
+
+/// Home's From Spotify filter: a chip with Spotify's logo that turns Spotify green while on.
+pub fn spotify_chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
+    let chips = &crate::preset::active().app.chip_look;
+    let weight = if selected { chips.selected_weight.unwrap_or(chips.weight) } else { chips.weight };
+    let text = ui.painter().layout_no_wrap(label.to_owned(), theme::weighted(weight, 13.5), Color32::PLACEHOLDER);
+    let logo = 16.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(text.size().x + logo + 7.0 + 25.0, chips.height), Sense::click());
+    let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+    let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.2);
+    let look = crate::preset::active();
+    let radius = look.app.chip_radius.unwrap_or((look.chrome.radius * 0.55).clamp(4.0, 17.0));
+    let radius = chips.segmented.map_or(radius, |[_, inner, _]| inner);
+    let off_fill = theme::glass(chips.fill.unwrap_or(0.09) + chips.hover.unwrap_or(0.06) * h);
+    let press = look.app.controls.press_chips;
+    let rect = if press < 1.0 && resp.is_pointer_button_down_on() { Rect::from_center_size(rect.center(), rect.size() * press) } else { rect };
+    let rect = rect.translate(vec2(0.0, -chips.hover_lift * h));
+    ui.painter().rect_filled(rect, radius, theme::lerp_color(off_fill, SPOTIFY_GREEN, s));
+    if chips.border > 0.0 && s < 1.0 {
+        ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, theme::glass(chips.border * (1.0 - s))), egui::StrokeKind::Inside);
+    }
+    focus_ring(ui, &resp, rect, radius);
+    platform_logo(ui, pos2(rect.left() + 11.0 + logo / 2.0, rect.center().y), logo, Platform::Spotify, s > 0.5, 1.0);
+    let fg = theme::lerp_color(theme::text(), LOGO_INK, s);
+    ui.painter().galley(pos2(rect.left() + 11.0 + logo + 7.0, rect.center().y - text.size().y / 2.0), text, fg);
+    resp
 }
 
 /// Whether the playlist `target` is kept downloaded (its menu's Keep downloaded).
@@ -4446,3 +4566,30 @@ mod artist_column_tests {
     }
 }
 
+
+#[cfg(test)]
+mod seal_tests {
+    use super::{Platform, seal_of};
+    use crate::model::{Target, Track};
+
+    #[test]
+    fn home_seals_videos_and_playlists_copied_from_spotify() {
+        let ctx = egui::Context::default();
+        let song = |video: bool| Target::Song(Track { id: "aaaaaaaaaaa".into(), video, ..Default::default() });
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            // Before anything is known: no seals.
+            assert_eq!(seal_of(ui, &Target::Playlist("PLfromSpotify".into())), None);
+            let ids: std::collections::HashSet<String> = ["PLfromSpotify".to_owned()].into();
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("from-spotify"), std::sync::Arc::new(ids)));
+            assert_eq!(seal_of(ui, &Target::Playlist("PLfromSpotify".into())), Some(Platform::Spotify));
+            assert_eq!(seal_of(ui, &Target::Playlist("PLmadeHere".into())), None);
+            assert_eq!(seal_of(ui, &Target::Album("MPREb_x".into())), None);
+            // A video's seal is Home's alone; a song never has one.
+            assert_eq!(seal_of(ui, &song(true)), None);
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("seal-videos"), true));
+            assert_eq!(seal_of(ui, &song(true)), Some(Platform::YouTube));
+            assert_eq!(seal_of(ui, &song(false)), None);
+        });
+        out.textures_delta.clear();
+    }
+}

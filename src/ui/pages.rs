@@ -658,20 +658,48 @@ fn selection_bar(app: &mut App, ctx: &egui::Context, page: &Page, area: Rect) {
 // ------------------------------------------------------------------ home
 
 fn home(app: &mut App, ui: &mut Ui, now: f64) {
-    if let Some(h) = &app.home
-        && !h.chips.is_empty()
-    {
+    // The library's playlists copied from Spotify: what the From Spotify chip shows.
+    let spotify: Vec<Card> = if app.logged_in {
+        let ids = app.transfer.spotify_playlists();
+        let playlists = app.library.as_ref().map(|l| &l.playlists).or(app.sidebar_cache.as_ref());
+        playlists.map(|pls| pls.iter().filter(|c| matches!(&c.target, Target::Playlist(id) if ids.contains(id))).cloned().collect()).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    if spotify.is_empty() {
+        app.home_spotify = false;
+    }
+    if app.home.as_ref().is_some_and(|h| !h.chips.is_empty()) || !spotify.is_empty() {
         ui.add_space(6.0);
         let g = arrive::group(ui, "home-chips");
+        let mut toggle_spotify = false;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
-            for (i, c) in h.chips.iter().enumerate() {
-                if arrive::item(ui, g, i, 6.0, |ui| chip(ui, browse_label(&c.title), c.selected)).clicked() {
-                    let params = if c.selected { None } else { c.params.clone() };
-                    app.actions.push(Action::HomeChip(params));
+            let first = usize::from(!spotify.is_empty());
+            if first == 1 {
+                toggle_spotify = arrive::item(ui, g, 0, 6.0, |ui| widgets::spotify_chip(ui, crate::tr!("home-chip-spotify"), app.home_spotify)).clicked();
+                // Apart from the moods, which are YouTube Music's own.
+                let (line, _) = ui.allocate_exact_size(vec2(1.0, 22.0), Sense::hover());
+                ui.painter().rect_filled(line, 0.0, theme::glass(0.16));
+            }
+            if let Some(h) = &app.home {
+                for (i, c) in h.chips.iter().enumerate() {
+                    let selected = c.selected && !app.home_spotify;
+                    if arrive::item(ui, g, first + i, 6.0, |ui| chip(ui, browse_label(&c.title), selected)).clicked() {
+                        let params = if selected { None } else { c.params.clone() };
+                        app.actions.push(Action::HomeChip(params));
+                    }
                 }
             }
         });
+        if toggle_spotify {
+            app.home_spotify = !app.home_spotify;
+        }
+    }
+    if app.home_spotify {
+        let cards: Vec<&Card> = spotify.iter().collect();
+        cards_shelf(ui, &app.liked, &mut app.actions, "home-spotify", crate::tr!("home-spotify-shelf"), None, None, &cards, false, None);
+        return;
     }
     // A refresh keeps showing the current feed; the skeleton is only for an empty one.
     if app.home.as_ref().is_none_or(|h| app.home_loading && h.shelves.is_empty()) {
@@ -690,6 +718,9 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
     // Each chip's feed scrolls on its own.
     let chip = h.chips.iter().find(|c| c.selected).map(|c| c.title.as_str());
     let mut hide_title = None;
+    // Home's videos carry a YouTube seal on their cover; elsewhere a video is plain to see.
+    let seal = egui::Id::unique("seal-videos");
+    ui.ctx().data_mut(|d| d.insert_temp(seal, true));
     for (i, s) in h.shelves.iter().enumerate() {
         if app.hidden_home.contains(&s.title) {
             continue;
@@ -721,6 +752,7 @@ fn home(app: &mut App, ui: &mut Ui, now: f64) {
             hide_title = Some(s.title.clone());
         }
     }
+    ui.ctx().data_mut(|d| d.insert_temp(seal, false));
     if let Some(t) = hide_title {
         app.hidden_home.push(t);
     }
