@@ -1,6 +1,6 @@
-name: Windows build (Amuse widget, platform seals)
+name: Windows build (YT-SP-T)
 
-# Builds ytm-rs for Windows x64 with the Amuse widget setting, and keeps the exe as a
+# Builds YT-SP-T (this fork of ytm-rs) for Windows x64, and keeps the exe as a
 # download on the run's page (Actions › this run › Artifacts). No portable.txt: it uses
 # the same settings and sign-in as an installed ytm-rs.
 on:
@@ -22,19 +22,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Test the Amuse server and the platform seals
-        run: cargo test --release --locked -- amuse seal_tests from_spotify liked_tab
+        run: cargo test --release --locked -- amuse seal_tests from_spotify liked_tab tooltip_fits window_title
 
       - name: Build
         run: cargo build --release --locked
 
       - name: Collect
         run: |
-          $out = "dist\ytm-rs-amuse"
+          $out = "dist\YT-SP-T"
           New-Item -ItemType Directory -Force $out | Out-Null
-          Copy-Item target\release\ytm-rs.exe, README.md, LICENSE $out
+          Copy-Item target\release\ytm-rs.exe "$out\YT-SP-T.exe"
+          Copy-Item README.md, LICENSE $out
 
       - uses: actions/upload-artifact@v5
         with:
-          name: ytm-rs-amuse-windows-x64
-          path: dist/ytm-rs-amuse
+          name: YT-SP-T-windows-x64
+          path: dist/YT-SP-T
           if-no-files-found: error

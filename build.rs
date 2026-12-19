@@ -15,7 +15,12 @@ fn main() {
             // Export `RTSSHooksCompatibility` from the executable so RTSS can read it.
             println!("cargo:rustc-link-arg=/EXPORT:RTSSHooksCompatibility,DATA");
         }
+        // The name Windows shows for it (Task Manager, the taskbar, Open with); the same as
+        // the window's, `APP_NAME` in src/main.rs.
         winresource::WindowsResource::new()
+            .set("FileDescription", "YT-SP-T")
+            .set("ProductName", "YT-SP-T")
+            .set("OriginalFilename", "YT-SP-T.exe")
             .set_icon("assets/icon/icon.ico")
             .set_manifest(MANIFEST)
             .compile()
