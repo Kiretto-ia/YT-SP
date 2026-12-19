@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use futures_util::{StreamExt, stream};
 
 use super::spotify::{self, Source, Track};
-use super::{CONCURRENCY, Dest, PLAYLIST_MAX, Search, Transfer, best, candidates, retry, search_song, signed_out};
+use super::{CONCURRENCY, Dest, PLAYLIST_MAX, Search, Transfer, YtTrack, best, candidates, retry, search_song, signed_out};
 use crate::ytm;
 use crate::ytmapi::Api;
 
@@ -353,7 +353,41 @@ impl Transfer {
             }
             *self.rows.lock().unwrap() = links.iter().map(Link::row).collect();
         }
+        self.links_gen.fetch_add(1, Ordering::Relaxed);
         self.refresh_origins();
+    }
+
+    /// The songs liked on Spotify, as the synced Liked Songs put them in Liked Music for the
+    /// signed-in channel: in Spotify's order (the latest liked first, as each check reads
+    /// it), each once. `None` when Spotify's liked songs aren't synced to this channel.
+    pub fn spotify_likes(&self, api: &Api) -> Option<Arc<Vec<YtTrack>>> {
+        let scope = Self::scope(api)?;
+        let generation = self.links_gen.load(Ordering::Relaxed);
+        let mut kept = self.likes.lock().unwrap();
+        if let Some((g, s, likes)) = kept.as_ref()
+            && *g == generation
+            && *s == scope
+        {
+            return Some(Arc::clone(likes));
+        }
+        let links = self.links.lock().unwrap();
+        let link = links.iter().find(|l| l.account == scope && l.dest == LinkDest::Liked)?;
+        let mut seen = HashSet::new();
+        let likes: Vec<YtTrack> = link
+            .songs
+            .iter()
+            .filter_map(|s| match &s.result {
+                Search::Found(t) => Some(t),
+                // Looked over and kept: liked all the same.
+                Search::Unsure(t) if s.added.is_some() => Some(t),
+                _ => None,
+            })
+            .filter(|t| seen.insert(t.id.clone()))
+            .cloned()
+            .collect();
+        let likes = Arc::new(likes);
+        *kept = Some((generation, scope, Arc::clone(&likes)));
+        Some(likes)
     }
 
     pub fn link(&self, key: &str) -> Option<Link> {
@@ -373,6 +407,7 @@ impl Transfer {
         let _ = std::fs::remove_file(self.links_dir().join(format!("{key}.json")));
         self.links.lock().unwrap().retain(|l| l.key != key);
         self.rows.lock().unwrap().retain(|r| r.key != key);
+        self.links_gen.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Whether songs removed on Spotify are removed from the link's playlist too. From

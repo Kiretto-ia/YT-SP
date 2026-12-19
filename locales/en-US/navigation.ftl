@@ -12,6 +12,8 @@ home-spotify-shelf = Copied from Spotify
 # Seals on a cover: a video from YouTube, a playlist copied from Spotify. Keep them short.
 card-seal-video = Video
 card-seal-spotify = Spotify
+# Liked Music's first tab, beside From YouTube and From Spotify: every liked song.
+liked-tab-all = All
 nav-community-playlists = Community playlists
 nav-liked-songs = Liked songs
 nav-albums = Albums

@@ -1228,17 +1228,18 @@ pub fn from_spotify(ui: &Ui, target: &Target) -> bool {
 }
 
 /// A platform's logo `side` pt across, centred on `c`, in its own colours: YouTube's play
-/// button in red, Spotify's three arcs on green. `inverted` draws Spotify's dark disc with
-/// green arcs, for a green background. `alpha` fades it with what it's beside.
+/// button in red, Spotify's three arcs on green. `inverted` is for the platform's own colour
+/// behind it: YouTube's button in white with a red arrow, Spotify's disc dark with green arcs. `alpha` fades it with what it's beside.
 pub fn platform_logo(ui: &Ui, c: Pos2, side: f32, p: Platform, inverted: bool, alpha: f32) {
     let painter = ui.painter();
     match p {
         Platform::YouTube => {
+            let (body_c, tri_c) = if inverted { (Color32::WHITE, YOUTUBE_RED) } else { (YOUTUBE_RED, Color32::WHITE) };
             let body = Rect::from_center_size(c, vec2(side, side * 0.7));
-            painter.rect_filled(body, side * 0.22, theme::with_alpha(YOUTUBE_RED, alpha));
+            painter.rect_filled(body, side * 0.22, theme::with_alpha(body_c, alpha));
             let s = side / 16.0;
             let tri = vec![c + vec2(-2.1, -2.8) * s, c + vec2(-2.1, 2.8) * s, c + vec2(3.0, 0.0) * s];
-            painter.add(egui::Shape::convex_polygon(tri, theme::with_alpha(Color32::WHITE, alpha), egui::Stroke::NONE));
+            painter.add(egui::Shape::convex_polygon(tri, theme::with_alpha(tri_c, alpha), egui::Stroke::NONE));
         }
         Platform::Spotify => {
             let (disc, ink) = if inverted { (LOGO_INK, SPOTIFY_GREEN) } else { (SPOTIFY_GREEN, LOGO_INK) };
@@ -1295,6 +1296,16 @@ pub fn platform_seal(ui: &Ui, img: Rect, p: Platform) {
 
 /// Home's From Spotify filter: a chip with Spotify's logo that turns Spotify green while on.
 pub fn spotify_chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
+    platform_chip(ui, label, selected, Platform::Spotify)
+}
+
+/// A chip with a platform's logo that takes the platform's colour while on: Spotify's
+/// green with dark text, YouTube's red with white.
+pub fn platform_chip(ui: &mut Ui, label: &str, selected: bool, p: Platform) -> Response {
+    let (on_fill, on_ink) = match p {
+        Platform::Spotify => (SPOTIFY_GREEN, LOGO_INK),
+        Platform::YouTube => (YOUTUBE_RED, Color32::WHITE),
+    };
     let chips = &crate::preset::active().app.chip_look;
     let weight = if selected { chips.selected_weight.unwrap_or(chips.weight) } else { chips.weight };
     let text = ui.painter().layout_no_wrap(label.to_owned(), theme::weighted(weight, 13.5), Color32::PLACEHOLDER);
@@ -1310,13 +1321,13 @@ pub fn spotify_chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
     let press = look.app.controls.press_chips;
     let rect = if press < 1.0 && resp.is_pointer_button_down_on() { Rect::from_center_size(rect.center(), rect.size() * press) } else { rect };
     let rect = rect.translate(vec2(0.0, -chips.hover_lift * h));
-    ui.painter().rect_filled(rect, radius, theme::lerp_color(off_fill, SPOTIFY_GREEN, s));
+    ui.painter().rect_filled(rect, radius, theme::lerp_color(off_fill, on_fill, s));
     if chips.border > 0.0 && s < 1.0 {
         ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, theme::glass(chips.border * (1.0 - s))), egui::StrokeKind::Inside);
     }
     focus_ring(ui, &resp, rect, radius);
-    platform_logo(ui, pos2(rect.left() + 11.0 + logo / 2.0, rect.center().y), logo, Platform::Spotify, s > 0.5, 1.0);
-    let fg = theme::lerp_color(theme::text(), LOGO_INK, s);
+    platform_logo(ui, pos2(rect.left() + 11.0 + logo / 2.0, rect.center().y), logo, p, s > 0.5, 1.0);
+    let fg = theme::lerp_color(theme::text(), on_ink, s);
     ui.painter().galley(pos2(rect.left() + 11.0 + logo + 7.0, rect.center().y - text.size().y / 2.0), text, fg);
     resp
 }

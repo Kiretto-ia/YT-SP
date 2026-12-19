@@ -10,6 +10,7 @@ home-chip-spotify = De Spotify
 home-spotify-shelf = Copiadas de Spotify
 card-seal-video = Vídeo
 card-seal-spotify = Spotify
+liked-tab-all = Todas
 nav-community-playlists = Listas de la comunidad
 nav-liked-songs = Canciones que te gustan
 nav-albums = Álbumes

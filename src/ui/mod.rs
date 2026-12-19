@@ -512,6 +512,15 @@ pub struct Channels {
     pub media_rx: Receiver<MediaControlEvent>,
 }
 
+/// Liked Music's tabs, while Spotify's liked songs are synced to it: all of it, what was
+/// liked on YouTube, or what was liked on Spotify, each in its own app's order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub(crate) enum LikedTab {
+    All,
+    YouTube,
+    Spotify,
+}
+
 /// Settings › Network's connection test: not run (`None`), running (`Some(None)`), or
 /// its answer (works, message).
 type ProxyTest = Option<Option<(bool, String)>>;
@@ -829,6 +838,10 @@ pub struct App {
     home_videos: bool,
     /// Home's From Spotify chip is on: Home shows the playlists copied from Spotify.
     home_spotify: bool,
+    /// Liked Music's tab, while Spotify's liked songs are synced to it.
+    liked_tab: LikedTab,
+    /// The songs a Liked Music tab shows, and what they were worked out from.
+    liked_view: Option<(u64, Vec<crate::model::Track>)>,
     /// Render Home music video cards in 16:9 widescreen instead of 1:1 square.
     home_video_widescreen: bool,
     /// Leave explicit songs out of lists and the queue.
@@ -1533,6 +1546,8 @@ impl App {
             hide_search_videos: get("hide_search_videos").is_some_and(|v| v == "1"),
             home_videos,
             home_spotify: false,
+            liked_tab: LikedTab::All,
+            liked_view: None,
             home_video_widescreen: get("home_video_widescreen").is_some_and(|v| v == "1"),
             hide_explicit,
             show_podcasts,

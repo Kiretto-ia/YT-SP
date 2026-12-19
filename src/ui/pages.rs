@@ -1609,8 +1609,17 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     let busy = sorting || app.lists.loading(id) || app.lists.moving(id);
     // Kept in sync with a Spotify playlist: said by its title.
     let synced = if c.owned && !c.is_album { app.transfer.row_for_playlist(id, &app.backend.api()) } else { None };
+    // Liked Music with Spotify's liked songs synced to it: tabs keep each app's likes apart.
+    let likes = if id == super::LIKED_MUSIC && app.logged_in { app.transfer.spotify_likes(&app.backend.api()).filter(|l| !l.is_empty()) } else { None };
+    if likes.is_none() {
+        app.liked_tab = super::LikedTab::All;
+    }
+    let tab = app.liked_tab;
+    let tracks = match &likes {
+        Some(likes) if tab != super::LikedTab::All => liked_tab_songs(&mut app.liked_view, &c.tracks, likes, &app.liked, tab),
+        _ => &c.tracks,
+    };
     let acts = &mut app.actions;
-    let tracks = &c.tracks;
     let is_album = c.is_album;
     let look = &crate::preset::active();
     // Under the art, fading out down the header: one more picture, already loaded for the cover.
@@ -1763,7 +1772,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
                         pill(ui, crate::tr!("ui-downloaded"), Some(icon::CHECK), false).on_hover_text(tip);
                     } else if !tracks.is_empty() && pill(ui, crate::tr!("settings-download"), Some(icon::DOWNLOAD), false).clicked() {
                         // A whole list goes as it is; a partial one is fetched in full by the backend.
-                        acts.push(Action::DownloadMany(Some(target.clone()), c.title.clone(), o.complete.then(|| tracks.clone())));
+                        acts.push(Action::DownloadMany(Some(target.clone()), c.title.clone(), o.complete.then(|| c.tracks.clone())));
                     }
                     // Only your own playlists can be edited or deleted (mixes and others' playlists can't).
                     let own = app.logged_in && !auto && !is_album && c.owned;
@@ -1827,6 +1836,26 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
             }
         });
     });
+    if likes.is_some() {
+        ui.add_space(20.0);
+        let mut pick = None;
+        ui.horizontal_wrapped(|ui| {
+            use super::LikedTab;
+            ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+            if chip(ui, crate::tr!("liked-tab-all"), tab == LikedTab::All).clicked() {
+                pick = Some(LikedTab::All);
+            }
+            if widgets::platform_chip(ui, crate::tr!("nav-from-youtube"), tab == LikedTab::YouTube, widgets::Platform::YouTube).clicked() {
+                pick = Some(LikedTab::YouTube);
+            }
+            if widgets::platform_chip(ui, crate::tr!("home-chip-spotify"), tab == LikedTab::Spotify, widgets::Platform::Spotify).clicked() {
+                pick = Some(LikedTab::Spotify);
+            }
+        });
+        if let Some(p) = pick {
+            app.liked_tab = p;
+        }
+    }
     ui.add_space(26.0);
     let number = |i: usize, t: &Track| is_album.then(|| t.track_nr.map_or(i + 1, |n| n as usize));
     let own = app.logged_in && c.owned && !is_album;
@@ -1842,6 +1871,31 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
     if app.playlist_suggestions && suggest {
         super::suggested::section(app, ui, id, now);
     }
+}
+
+/// The songs a Liked Music tab shows. YouTube's: Liked Music in its own order, without
+/// what Spotify's sync liked. Spotify's: in Spotify's order (the latest liked first), the
+/// ones still liked here. Worked out again only when the tab or either list changes.
+fn liked_tab_songs<'a>(view: &'a mut Option<(u64, Vec<Track>)>, liked: &[Track], likes: &std::sync::Arc<Vec<Track>>, still_liked: &HashSet<String>, tab: super::LikedTab) -> &'a Vec<Track> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    tab.hash(&mut h);
+    std::sync::Arc::as_ptr(likes).hash(&mut h);
+    liked.iter().for_each(|t| t.id.hash(&mut h));
+    still_liked.len().hash(&mut h);
+    let key = h.finish();
+    if view.as_ref().is_none_or(|(k, _)| *k != key) {
+        let songs = if tab == super::LikedTab::YouTube {
+            let from_spotify: HashSet<&str> = likes.iter().map(|t| t.id.as_str()).collect();
+            liked.iter().filter(|t| !from_spotify.contains(t.id.as_str())).cloned().collect()
+        } else {
+            // Liked Music's copy where it has one: its art and length are the fresher.
+            let here: std::collections::HashMap<&str, &Track> = liked.iter().map(|t| (t.id.as_str(), t)).collect();
+            likes.iter().filter_map(|t| here.get(t.id.as_str()).map(|&t| t.clone()).or_else(|| still_liked.contains(&t.id).then(|| t.clone()))).collect()
+        };
+        *view = Some((key, songs));
+    }
+    &view.as_ref().expect("just set").1
 }
 
 /// Whether every song of a fully loaded album or playlist is downloaded; worked out once
@@ -6893,5 +6947,37 @@ mod source_settings_tests {
             // Nothing that says where to get one.
             assert!(!text.contains("example") && !text.contains("www"), "{text:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod liked_tab_tests {
+    use super::super::LikedTab;
+    use super::{Track, liked_tab_songs};
+    use std::collections::HashSet;
+    use std::sync::Arc;
+
+    fn song(id: &str) -> Track {
+        Track { id: id.into(), title: id.into(), ..Default::default() }
+    }
+
+    fn ids(v: &[Track]) -> Vec<&str> {
+        v.iter().map(|t| t.id.as_str()).collect()
+    }
+
+    #[test]
+    fn each_tab_keeps_its_own_apps_likes_in_its_own_order() {
+        // Liked Music, latest first: Spotify's sync liked s1..s3 among songs liked on YouTube.
+        let liked = vec![song("y1"), song("s2"), song("y2"), song("s1"), song("s3"), song("y3")];
+        // Spotify's own order, latest first. s4 was unliked here since: left out.
+        let likes = Arc::new(vec![song("s3"), song("s1"), song("s4"), song("s2")]);
+        let still: HashSet<String> = liked.iter().map(|t| t.id.clone()).collect();
+        let mut view = None;
+        assert_eq!(ids(liked_tab_songs(&mut view, &liked, &likes, &still, LikedTab::YouTube)), ["y1", "y2", "y3"]);
+        assert_eq!(ids(liked_tab_songs(&mut view, &liked, &likes, &still, LikedTab::Spotify)), ["s3", "s1", "s2"]);
+        // Liked Music still loading: a song it hasn't reached yet, but liked, shows from the sync's copy.
+        let partial = &liked[..2];
+        let mut view = None;
+        assert_eq!(ids(liked_tab_songs(&mut view, partial, &likes, &still, LikedTab::Spotify)), ["s3", "s1", "s2"]);
     }
 }

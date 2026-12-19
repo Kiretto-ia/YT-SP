@@ -41,6 +41,10 @@ const VAULT: &str = "spotify sp_dc";
 /// the folder's `.json` files are progress files.
 const FROM_SPOTIFY: &str = "from-spotify";
 
+/// Spotify's liked songs as last worked out: for which `links_gen`, for which sign-in and
+/// channel, and the songs.
+type KeptLikes = (u64, (String, String), Arc<Vec<YtTrack>>);
+
 /// How a song came out of the search.
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Search {
@@ -226,6 +230,10 @@ pub struct Transfer {
     rows: Mutex<Vec<sync::Row>>,
     /// [`Transfer::spotify_playlists`], kept up to date as transfers finish and links change.
     origins: Mutex<Arc<HashSet<String>>>,
+    /// Bumped whenever a link changes, so [`Transfer::spotify_likes`] knows its copy is stale.
+    links_gen: std::sync::atomic::AtomicU64,
+    /// [`Transfer::spotify_likes`]' last answer: for which `links_gen` and channel.
+    likes: Mutex<Option<KeptLikes>>,
     /// When they're checked without being asked ([`sync::Auto`]), and whether that's started.
     auto: std::sync::atomic::AtomicU8,
     scheduled: AtomicBool,
@@ -278,6 +286,8 @@ impl Transfer {
             links: Mutex::new(Vec::new()),
             rows: Mutex::new(Vec::new()),
             origins: Mutex::default(),
+            links_gen: Default::default(),
+            likes: Mutex::default(),
             auto: Default::default(),
             scheduled: AtomicBool::new(false),
             notices: Mutex::new(Vec::new()),
